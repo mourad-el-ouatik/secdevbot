@@ -19,6 +19,7 @@ Hadolint et Checkov :
     id=$(docker create hadolint/hadolint)
     sudo docker cp "$id":/bin/hadolint /usr/local/bin/hadolint && docker rm "$id"
     pipx install checkov && pipx ensurepath
+    export PATH="$HOME/.local/bin:$PATH"   # ou ouvrir un nouveau terminal
 
 Trivy : suivre https://trivy.dev/docs/dev/getting-started/installation/
 
