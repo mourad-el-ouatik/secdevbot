@@ -1,3 +1,5 @@
 .venv/
 __pycache__/
 .secdevbot/
+.secdevbot_cache/
+.secdevbot_cache/
