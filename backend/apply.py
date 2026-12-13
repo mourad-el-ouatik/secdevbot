@@ -11,11 +11,11 @@ def run(cmd: list[str], timeout: int) -> bool:
     except subprocess.TimeoutExpired:
         return False
 
-def apply_patch(path: Path, original: str, new_content: str, verify) -> bool:
+def apply_patch(path: Path, original: str, new_content: str, verify, confirm: bool = True) -> bool:
     if path.read_text() != original:
         print("Fichier modifié entre-temps : abandon.")
         return False
-    if input("\nAppliquer ce patch ? (o/n) ").strip().lower() != "o":
+    if confirm and input("\nAppliquer ce patch ? (o/n) ").strip().lower() != "o":
         print("Patch rejeté.")
         return False
     ignore = path.parent / ".dockerignore"
