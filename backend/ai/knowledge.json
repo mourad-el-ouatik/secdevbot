@@ -1,0 +1,7 @@
+{
+  "DL3007": "Remplacer latest par une version précise autorisée, dans la même famille d'image. Ne rien ajouter ni retirer après le nom de l'image.",
+  "DL3025": "Écrire CMD et ENTRYPOINT au format JSON. Exemple : CMD node server.js devient CMD [\"node\", \"server.js\"]",
+  "DL3000": "WORKDIR doit être un chemin absolu. Exemple : WORKDIR srv devient WORKDIR /srv",
+  "DS-0002": "Sans USER, le conteneur tourne en root. Créer un utilisateur dédié et l'activer avec USER.",
+  "DS-0026": "HEALTHCHECK permet à Docker de vérifier que le service répond. La commande dépend du service."
+}

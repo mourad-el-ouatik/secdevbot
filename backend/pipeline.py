@@ -13,8 +13,9 @@ def scan(path: Path):
     return report.artifacts[0].correlated_findings
 
 def propose(f, content: str) -> str | None:
-    if "DL3007" in f.rule_ids:
-        res = remediate({"tool": "hadolint", "rule": "DL3007", "line": f.start_line,
+    rule = next((r for r in ("DL3007", "DL3025", "DL3000") if r in f.rule_ids), None)
+    if rule:
+        res = remediate({"tool": "hadolint", "rule": rule, "line": f.start_line,
                          "message": f.messages[0]}, content)
         if not res["ok"]:
             return None
@@ -22,7 +23,7 @@ def propose(f, content: str) -> str | None:
         lines[f.start_line - 1] = res["nouvelle_ligne"]
         return "\n".join(lines) + "\n"
     if f.topic == "root_user":
-        print(explain(f.messages))
+        print(explain(f.messages, f.rule_ids))
         return add_user(content)
     return None
 
