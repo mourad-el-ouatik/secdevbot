@@ -20,6 +20,8 @@ def check_line(old: str, new: str) -> str | None:
     if not o or o[0].upper() != n[0].upper():
         return "L'instruction Docker ne doit pas changer."
     if n[0].upper() == "FROM":
+        if len(o) < 2 or len(n) < 2 or o[1].split(":")[0] != n[1].split(":")[0]:
+            return "La famille de l'image ne doit pas changer."
         if len(n) < 2 or n[1] not in ALLOWED_IMAGES:
             return f"Images autorisées : {', '.join(ALLOWED_IMAGES)}"
         if o[2:] != n[2:]:
