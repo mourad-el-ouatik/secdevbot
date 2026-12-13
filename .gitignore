@@ -3,3 +3,4 @@ __pycache__/
 .secdevbot/
 .secdevbot_cache/
 .secdevbot_cache/
+datasets/raw/
