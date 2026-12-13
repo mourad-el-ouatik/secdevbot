@@ -28,7 +28,7 @@ CASES += [("DL3000", f"WORKDIR {a}", [f"WORKDIR {b}"]) for a, b in (
 CASES += [("DL3000", "WORKDIR $APP_HOME", None)]
 
 def norm(s):
-    return " ".join(s.split()).replace('", "', '","')
+    return " ".join(s.split()).replace("docker.io/library/", "").replace('", "', '","')
 
 results, start = {}, time.time()
 for n, (rule, line, expected) in enumerate(CASES, 1):

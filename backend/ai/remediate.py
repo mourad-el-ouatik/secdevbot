@@ -23,11 +23,18 @@ def check_line(old: str, new: str) -> str | None:
     if not o or len(n) < 2 or o[0].upper() != n[0].upper():
         return "L'instruction Docker ne doit pas changer."
     if n[0].upper() == "FROM":
-        if len(o) < 2 or len(n) < 2 or o[1].split(":")[0] != n[1].split(":")[0]:
+        def pos(p):
+            return next((k for k in range(1, len(p)) if not p[k].startswith("--")), None)
+        def family(image):
+            return image.removeprefix("docker.io/library/").split(":")[0]
+        a, b = pos(o), pos(n)
+        if a is None or b is None or o[1:a] != n[1:b]:
+            return "Conserve les options de FROM."
+        if family(o[a]) != family(n[b]):
             return "La famille de l'image ne doit pas changer."
-        if len(n) < 2 or n[1] not in ALLOWED_IMAGES:
+        if n[b].removeprefix("docker.io/library/") not in ALLOWED_IMAGES:
             return f"Images autorisées : {', '.join(ALLOWED_IMAGES)}"
-        if o[2:] != n[2:]:
+        if o[a + 1:] != n[b + 1:]:
             return "Conserve la fin de la ligne FROM (ex. AS builder)."
     return None
 
@@ -64,6 +71,10 @@ def remediate(finding: dict, dockerfile: str) -> dict:
                  options={"temperature": 0})
         try:
             result = Remediation.model_validate_json(r.message.content)
+            words = result.nouvelle_ligne.split(maxsplit=1)
+            keyword = lines[i].split()[0]
+            if len(words) == 2 and words[0].upper() == keyword.upper():
+                result.nouvelle_ligne = f"{keyword} {words[1]}"
             error = check_line(lines[i], result.nouvelle_ligne)
         except ValidationError:
             error = "JSON invalide."
