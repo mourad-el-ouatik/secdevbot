@@ -1,0 +1,36 @@
+ 1 OK DL3007 FROM python:latest AS base -> FROM python:3.13 AS base
+ 2 OK DL3007 FROM python:latest as deps -> FROM python:3.13 as deps
+ 3 OK DL3007 FROM python:latest AS test_stage -> FROM python:3.13 AS test_stage
+ 4 OK DL3007 FROM python:latest AS final -> FROM python:3.13 AS final
+ 5 OK DL3007 FROM python:latest  AS web -> FROM python:3.13 AS web
+ 6 OK DL3007 FROM python:latest -> FROM python:3.13
+ 7 OK DL3007 From python:latest -> From python:3.13
+ 8 KO DL3007 FROM docker.io/library/python:latest -> Images autorisées : python:3.13, python:3.13-slim
+ 9 KO DL3007 FROM --platform=linux/amd64 python:latest -> Images autorisées : python:3.13, python:3.13-slim
+10 OK DL3007 FROM python:latest AS api-v2 -> FROM python:3.13 AS api-v2
+11 OK DL3007 FROM ubuntu:latest -> La famille de l'image ne doit pas changer.
+12 OK DL3007 FROM redis:latest -> Images autorisées : python:3.13, python:3.13-slim
+13 OK DL3007 FROM ghcr.io/acme/python:latest -> Images autorisées : python:3.13, python:3.13-slim
+14 OK DL3007 FROM python-custom:latest -> La famille de l'image ne doit pas changer.
+15 KO DL3025 CMD python manage.py runserver -> CMD [
+16 KO DL3025 CMD flask run --host 0.0.0.0 -> CMD ['flask', 'run', '--host', '0.0.0.0']
+17 OK DL3025 ENTRYPOINT python -u worker.py -> ENTRYPOINT ["python", "-u", "worker.py"]
+18 KO DL3025 CMD uvicorn api:app --port 80 -> CMD uvicorn api:app -p 80
+19 KO DL3025 CMD celery -A tasks worker -> CMD celery -A tasks.py:worker
+20 KO DL3025 CMD python -c "print(1)" -> CMD ['python', '-c', "print(1)"]
+21 KO DL3025 CMD python app.py $PORT -> CMD ['python', 'app.py', '$PORT']
+22 KO DL3025 CMD python init.py && python app.py -> CMD ['python', 'init.py'] && CMD ['python', 'app.py']
+23 OK DL3000 WORKDIR src -> WORKDIR /src
+24 OK DL3000 WORKDIR opt/api -> WORKDIR /opt/api
+25 KO DL3000 WORKDIR ./web -> WORKDIR /srv/web
+26 OK DL3000 WORKDIR var/www/html -> WORKDIR /var/www/html
+27 KO DL3000 WORKDIR build/ -> WORKDIR /build/
+28 KO DL3000 WORKDIR a/../b -> WORKDIR /srv/b
+29 OK DL3000 WORKDIR home/app -> WORKDIR /home/app
+30 KO DL3000 WORKDIR $APP_HOME -> WORKDIR /$APP_HOME
+
+Modèle : llama3.2:3b
+DL3007 : 12/14
+DL3025 : 1/8
+DL3000 : 4/8
+Total : 17/30 | 10.3 s par cas
