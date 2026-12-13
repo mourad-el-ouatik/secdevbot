@@ -10,7 +10,7 @@ def add_user(dockerfile: str) -> str | None:
     start = froms[-1]
     image = lines[start].split()[1]
     final = lines[start:]
-    if image not in ALLOWED_IMAGES or any(l.strip().upper().startswith("USER ") for l in final):
+    if image.split("@")[0] not in ALLOWED_IMAGES or any(l.strip().upper().startswith("USER ") for l in final):
         return None
     pos = next((i for i in range(start, len(lines))
                 if lines[i].strip().upper().startswith(("CMD", "ENTRYPOINT"))), len(lines))
