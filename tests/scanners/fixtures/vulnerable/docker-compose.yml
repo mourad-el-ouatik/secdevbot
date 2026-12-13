@@ -1,0 +1,9 @@
+version: '3.8'
+services:
+  web:
+    image: nginx:latest
+    privileged: true  # Vulnérabilité critique (accès root à l'hôte)
+    ports:
+      - "80:80"
+    environment:
+      - DB_PASSWORD=supersecret # Mot de passe en clair

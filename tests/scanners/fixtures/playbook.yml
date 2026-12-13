@@ -1,0 +1,10 @@
+﻿---
+- name: Deploy insecure web app
+  hosts: webservers
+  become: yes
+  tasks:
+    - name: Download package over HTTP without SSL check
+      ansible.builtin.get_url:
+        url: http://example.com/app.tar.gz
+        dest: /tmp/app.tar.gz
+        validate_certs: false

@@ -11,33 +11,30 @@ def run(cmd: list[str], timeout: int) -> bool:
     except subprocess.TimeoutExpired:
         return False
 
-def apply_patch(path: Path, original: str, line: int, new_line: str) -> bool:
+def apply_patch(path: Path, original: str, new_content: str, verify) -> bool:
     if path.read_text() != original:
         print("Fichier modifié entre-temps : abandon.")
         return False
     if input("\nAppliquer ce patch ? (o/n) ").strip().lower() != "o":
         print("Patch rejeté.")
         return False
-
+    ignore = path.parent / ".dockerignore"
+    if not ignore.exists():
+        ignore.write_text(".secdevbot\n.secdevbot_cache\n.git\n.env\n")
     snapshots = path.parent / ".secdevbot" / "snapshots"
     snapshots.mkdir(parents=True, exist_ok=True)
     backup = snapshots / f"{path.name}.{datetime.now():%Y%m%d-%H%M%S-%f}"
     shutil.copy2(path, backup)
-
-    lines = original.splitlines(keepends=True)
-    ending = "\n" if lines[line - 1].endswith("\n") else ""
-    lines[line - 1] = new_line + ending
     valid = False
     try:
-        path.write_text("".join(lines))
-        valid = (
-            run(["docker", "build", "-t", TAG, "-f", str(path), str(path.parent)], 900)
-            and run(["docker", "run", "--rm", "--network", "none", TAG], 60)
-        )
+        path.write_text(new_content)
+        valid = (run(["docker", "build", "-t", TAG, "-f", str(path), str(path.parent)], 900)
+                 and run(["docker", "run", "--rm", "--network", "none", TAG], 60)
+                 and verify())
     finally:
         if not valid:
             shutil.copy2(backup, path)
             print("Échec : Dockerfile d'origine restauré.")
     if valid:
-        print(f"Build et démarrage OK. Sauvegarde : {backup}")
+        print(f"Correction validée. Sauvegarde : {backup}")
     return valid
