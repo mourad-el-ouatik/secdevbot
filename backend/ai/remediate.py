@@ -1,11 +1,12 @@
 import difflib
+import os
 from typing import Literal
 from ollama import chat
 from pydantic import BaseModel, ValidationError
 from backend.ai.knowledge import context
 from backend.ai.rules import fix_line
 
-MODEL = "qwen2.5-coder:3b"
+MODEL = os.environ.get("MODEL", "qwen2.5-coder:3b")
 ALLOWED_IMAGES = ["python:3.13", "python:3.13-slim"]
 MAX_ATTEMPTS = 3
 
@@ -38,7 +39,7 @@ def remediate(finding: dict, dockerfile: str) -> dict:
     if lines[i].rstrip().endswith("\\") or (i and lines[i - 1].rstrip().endswith("\\")):
         return {"ok": False, "erreur": "Instruction multiligne non gérée."}
 
-    if finding["rule"] in ("DL3025", "DL3000"):
+    if finding["rule"] in ("DL3025", "DL3000") and os.environ.get("RULES", "1") == "1":
         new = fix_line(finding["rule"], lines, i)
         if new is None:
             return {"ok": False, "erreur": "Cas ambigu : vérification manuelle."}
