@@ -2,6 +2,7 @@ import shutil
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from backend.smoke import smoke_test
 
 TAG = "secdevbot-test"
 
@@ -29,7 +30,7 @@ def apply_patch(path: Path, original: str, new_content: str, verify, confirm: bo
     try:
         path.write_text(new_content)
         valid = (run(["docker", "build", "-t", TAG, "-f", str(path), str(path.parent)], 900)
-                 and run(["docker", "run", "--rm", "--network", "none", TAG], 60)
+                 and smoke_test(TAG)
                  and verify())
     finally:
         if not valid:
