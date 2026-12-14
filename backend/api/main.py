@@ -8,9 +8,10 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from backend.services import proposals
+from backend.api.history import History
 
 TOKEN = os.environ.get("SECDEVBOT_TOKEN") or secrets.token_urlsafe(24)
-ANALYSES: dict[str, dict] = {}   # en mémoire ; SQLite à l'étape suivante
+ANALYSES = History()
 
 
 def check_token(x_token: str = Header(default="")):
@@ -45,6 +46,12 @@ def create_analysis(body: AnalysisRequest, tasks: BackgroundTasks):
     return {"analysis_id": analysis_id}
 
 
+@api.get("/analyses")
+def list_analyses():
+    return [{"analysis_id": key, "status": a["status"], "findings": len(a["findings"])}
+            for key, a in reversed(list(ANALYSES.items()))]
+
+
 @api.get("/analyses/{analysis_id}")
 def get_analysis(analysis_id: str):
     if analysis_id not in ANALYSES:
@@ -61,6 +68,7 @@ def decide(action, proposal_id: str):
         for finding in analysis["findings"]:
             if (finding.get("proposal") or {}).get("id") == proposal_id:
                 finding["proposal"]["status"] = status
+                ANALYSES[analysis["analysis_id"]] = analysis
     return {"status": status}
 
 
@@ -76,3 +84,43 @@ def reject(proposal_id: str):
 
 app.include_router(api)
 print(f"Jeton de session : {TOKEN}")
+
+
+# --- Progression en temps réel ---
+import asyncio
+import time
+
+from fastapi import WebSocket, WebSocketDisconnect
+
+
+@app.websocket("/api/ws/{analysis_id}")
+async def progression(ws: WebSocket, analysis_id: str):
+    await ws.accept()
+    try:
+        # Le premier message est le jeton (pas dans l'URL, qui finit dans les logs).
+        token = await asyncio.wait_for(ws.receive_text(), timeout=5)
+        if not secrets.compare_digest(token.encode(), TOKEN.encode()) or analysis_id not in ANALYSES:
+            await ws.close(code=1008)
+            return
+        start = time.monotonic()
+        while True:
+            analysis = ANALYSES[analysis_id]
+            await ws.send_json({"status": analysis["status"],
+                                "seconds": int(time.monotonic() - start),
+                                "findings": len(analysis["findings"]),
+                                "error": analysis.get("error")})
+            if analysis["status"] != "running":
+                break
+            await asyncio.sleep(2)
+        await ws.close()
+    except (WebSocketDisconnect, asyncio.TimeoutError):
+        pass
+
+
+# --- Dashboard ---
+from fastapi.responses import FileResponse
+
+
+@app.get("/", include_in_schema=False)
+def dashboard():
+    return FileResponse("frontend/index.html")
