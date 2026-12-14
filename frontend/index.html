@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecDevBot</title>
+<style>
+:root{--bg:#eef3f6;--card:#fff;--ink:#12283a;--soft:#53687a;--line:#c9d6de;--blue:#0b6e99;--red:#b3261e;--amber:#8a5a00;--green:#1d6b3a;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1a24;--card:#152533;--ink:#e3edf3;--soft:#9db1c0;--line:#2c4356;--blue:#5cc0e8;--red:#ff8a80;--amber:#f0b95a;--green:#7fd39b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:24px 16px;display:grid;grid-template-columns:240px 1fr;gap:24px}
+header{grid-column:1/-1}h1{margin:0 0 12px;font-size:26px}h2{font-size:16px}
+form{display:flex;flex-wrap:wrap;gap:8px}
+input,button{font:inherit;color:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:4px;background:var(--card)}
+input{flex:1;min-width:200px}button{cursor:pointer;border-color:var(--blue)}button:disabled{opacity:.5}
+aside button{display:block;width:100%;text-align:left;margin-bottom:6px;border-color:var(--line)}
+article{background:var(--card);border-left:6px solid var(--soft);padding:12px 16px;margin-bottom:12px}
+article.HIGH,article.CRITICAL{border-color:var(--red)}article.MEDIUM{border-color:var(--amber)}article.LOW{border-color:var(--blue)}
+pre{overflow-x:auto;border:1px solid var(--line);padding:8px;font-size:13px}
+pre span{display:block}.add{color:var(--green)}.del{color:var(--red)}
+small{color:var(--soft)}
+@media(max-width:700px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>SecDevBot</h1>
+<form id="form">
+<input id="token" type="password" placeholder="Jeton de session" aria-label="Jeton de session" required>
+<input id="file" value="tests/samples/Dockerfile" aria-label="Chemin du Dockerfile" required>
+<button>Analyser</button>
+</form>
+<p id="status" role="status">Collez le jeton affiché par le serveur, puis lancez une analyse.</p>
+</header>
+<aside><h2>Historique</h2><div id="history"></div></aside>
+<section id="findings"></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+$("token").value = sessionStorage.getItem("token") || "";
+
+// textContent partout : les textes viennent des fichiers et de l'IA, jamais de HTML injecté.
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function say(text) { $("status").textContent = text; }
+
+async function api(path, options = {}) {
+  sessionStorage.setItem("token", $("token").value);
+  const res = await fetch("/api" + path, {...options,
+    headers: {"x-token": $("token").value, "Content-Type": "application/json"}});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail ? JSON.stringify(data.detail) : "Erreur " + res.status);
+  return data;
+}
+
+async function history() {
+  const list = await api("/analyses");
+  $("history").replaceChildren(...list.map(a => {
+    const button = el("button", `${a.analysis_id.slice(0, 8)} : ${a.status}, ${a.findings} problème(s)`);
+    button.onclick = () => show(a.analysis_id).catch(e => say(e.message));
+    return button;
+  }));
+}
+
+async function show(id) {
+  const a = await api("/analyses/" + id);
+  say(a.status === "error" ? "Échec : " + a.error : `${a.findings.length} problème(s) détecté(s).`);
+  $("findings").replaceChildren(...a.findings.map(f => card(f, id)));
+}
+
+function card(f, id) {
+  const box = el("article", "", f.severity);
+  box.append(el("h2", `${f.severity} : ${f.topic}`),
+             el("small", `Ligne ${f.line}, règles ${f.rule_ids.join(", ")}`),
+             el("p", f.explanation));
+  const p = f.proposal;
+  if (!p) { box.append(el("small", "Correction à faire manuellement.")); return box; }
+  const diff = el("pre");
+  p.diff.split("\n").forEach(line => diff.append(
+    el("span", line || " ", line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "")));
+  box.append(diff);
+  if (p.status !== "pending") { box.append(el("small", "Statut : " + p.status)); return box; }
+  const buttons = [["Approuver", "approve"], ["Rejeter", "reject"]].map(([label, action]) => {
+    const button = el("button", label);
+    button.onclick = async () => {
+      buttons.forEach(b => b.disabled = true);
+      say(action === "approve" ? "Construction et vérification en cours…" : "Rejet…");
+      try {
+        const result = await api(`/proposals/${p.id}/${action}`, {method: "POST"});
+        await show(id);
+        say("Proposition : " + result.status);
+      } catch (e) { say(e.message); buttons.forEach(b => b.disabled = false); }
+    };
+    return button;
+  });
+  box.append(...buttons.flatMap(b => [b, " "]));
+  return box;
+}
+
+$("form").onsubmit = async event => {
+  event.preventDefault();
+  try {
+    const {analysis_id: id} = await api("/analyses",
+      {method: "POST", body: JSON.stringify({dockerfile: $("file").value})});
+    $("findings").replaceChildren();
+    const ws = new WebSocket(`ws://${location.host}/api/ws/${id}`);
+    ws.onopen = () => ws.send($("token").value);
+    ws.onmessage = message => {
+      const m = JSON.parse(message.data);
+      if (m.status === "running") { say(`Analyse en cours depuis ${m.seconds} s…`); return; }
+      show(id).then(history).catch(e => say(e.message));
+    };
+    ws.onerror = () => say("Connexion perdue. Rechargez la page et ouvrez l'historique.");
+  } catch (e) { say(e.message); }
+};
+if ($("token").value) history().catch(e => say(e.message));
+$("token").onchange = () => history().catch(e => say(e.message));
+</script>
+</body>
+</html>

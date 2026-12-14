@@ -115,3 +115,12 @@ async def progression(ws: WebSocket, analysis_id: str):
         await ws.close()
     except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
+
+
+# --- Dashboard ---
+from fastapi.responses import FileResponse
+
+
+@app.get("/", include_in_schema=False)
+def dashboard():
+    return FileResponse("frontend/index.html")
