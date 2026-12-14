@@ -38,6 +38,18 @@ Projet :
 
 Attention : une correction approuvée construit et exécute l'image. N'utiliser que des projets de confiance.
 
+## Interface web et CLI (depuis la racine du dépôt)
+
+    python -m cli doctor     # vérifie les outils
+    python -m cli start      # API et dashboard sur http://127.0.0.1:5000
+    python -m cli stop
+
+Autres commandes : `init`, `scan`, `history`, `diff`, `fix`, `restore`, `report`.
+Le jeton de session s'affiche au démarrage.
+Depuis une autre machine : `ssh -L 5000:127.0.0.1:5000 utilisateur@IP_VM`.
+
+Après un redémarrage, relancer une analyse : les anciennes propositions ne sont plus applicables.
+
 ## Tests
 
     PYTHONPATH=backend pytest tests/scanners -q
@@ -54,10 +66,10 @@ Attention : une correction approuvée construit et exécute l'image. N'utiliser 
 ## Limites
 - Corrections automatiques : DL3007, DL3025, DL3000 et utilisateur non-root.
 - Images autorisées : python:3.13 et python:3.13-slim.
-- Le contrôle d'exécution suppose un script qui se termine, pas un serveur.
-- Docker Compose : analysé par les scanners, non corrigé.
+- Le contrôle de démarrage vérifie la stabilité ou le healthcheck, pas les fonctionnalités.
+- Docker Compose : corrections via `python -m backend.compose_fix`, validation statique ; absent de l'interface.
 - Dockle et KICS non installés.
-- Pas encore d'API, de dashboard, de CLI `secdevbot` ni d'historique SQLite.
+- L'interface traite les Dockerfiles uniquement.
 - Le scan et la mise à jour des bases nécessitent Internet.
 
 ## Répartition
