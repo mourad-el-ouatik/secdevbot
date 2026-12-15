@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# SecDevBot : secdevbot {install|start|stop|uninstall}   (/install, /start... acceptés)
+set -euo pipefail
+
+ROOT="$(dirname "$(readlink -f "$0")")"
+STATE="$HOME/.local/share/secdevbot"
+MANIFEST="$STATE/installed"      # ce que NOUS avons installé (seul cela sera supprimé)
+MODEL="qwen2.5-coder:3b"
+IMAGES="hadolint/hadolint checkmarx/kics:latest python:3.13 python:3.13-slim"
+URL="http://127.0.0.1:5000"
+export PATH="$HOME/.local/bin:$PATH"
+
+say()  { printf '\n==> %s\n' "$*"; }
+die()  { printf 'Erreur : %s\n' "$*" >&2; exit 1; }
+has()  { command -v "$1" >/dev/null 2>&1; }
+mark() { grep -qxF "$1" "$MANIFEST" 2>/dev/null || echo "$1" >> "$MANIFEST"; }
+ours() { grep -qxF "$1" "$MANIFEST" 2>/dev/null; }
+pkg_ok() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed'; }
+
+install_cmd() {
+  has apt-get || die "Ubuntu/Debian requis."
+  mkdir -p "$STATE"; touch "$MANIFEST"
+
+  say "Paquets système"
+  local missing=() p
+  for p in git curl wget gnupg zstd python3-venv pipx docker.io docker-compose-v2 docker-buildx; do
+    [ "$p" = docker.io ] && has docker && continue
+    pkg_ok "$p" || missing+=("$p")
+  done
+  if [ ${#missing[@]} -gt 0 ]; then
+    sudo apt-get update
+    sudo apt-get install -y "${missing[@]}"
+    for p in "${missing[@]}"; do mark "apt:$p"; done
+  fi
+
+  say "Docker"
+  sudo systemctl enable --now docker
+  if ! id -nG "$USER" | grep -qw docker; then
+    sudo usermod -aG docker "$USER"; mark "group:docker"
+    echo "Attention : le groupe docker donne des droits équivalents à root."
+  fi
+
+  say "Ollama et modèle"
+  if ! has ollama; then curl -fsSL https://ollama.com/install.sh | sh; mark "tool:ollama"; fi
+  sudo systemctl enable --now ollama
+  for _ in $(seq 30); do ollama list >/dev/null 2>&1 && break; sleep 1; done
+  if ! ollama list | grep -q "^$MODEL"; then ollama pull "$MODEL"; mark "model:$MODEL"; fi
+
+  say "Images Docker"
+  for p in $IMAGES; do
+    sudo docker image inspect "$p" >/dev/null 2>&1 && continue
+    sudo docker pull "$p"; mark "image:$p"
+  done
+
+  say "Hadolint"
+  if ! has hadolint; then
+    local id; id=$(sudo docker create hadolint/hadolint)
+    sudo docker cp "$id":/bin/hadolint /usr/local/bin/hadolint
+    sudo docker rm "$id" >/dev/null; mark "tool:hadolint"
+  fi
+
+  say "Checkov"
+  if ! has checkov; then pipx install checkov; mark "tool:checkov"; fi
+  if [ ! -e /usr/local/bin/checkov ]; then
+    sudo ln -s "$HOME/.local/bin/checkov" /usr/local/bin/checkov; mark "link:checkov"
+  fi
+
+  say "Trivy"
+  if ! has trivy; then
+    wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key |
+      gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg >/dev/null
+    echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" |
+      sudo tee /etc/apt/sources.list.d/trivy.list >/dev/null
+    sudo apt-get update && sudo apt-get install -y trivy
+    mark "tool:trivy"
+  fi
+
+  say "Environnement Python"
+  python3 -m venv "$ROOT/.venv"
+  "$ROOT/.venv/bin/pip" install -q -r "$ROOT/requirements.txt"
+
+  if [ ! -e /usr/local/bin/secdevbot ]; then
+    sudo ln -s "$ROOT/secdevbot" /usr/local/bin/secdevbot; mark "link:secdevbot"
+  fi
+  say "Installation terminée. Lancez : secdevbot start"
+}
+
+start_cmd() {
+  [ -x "$ROOT/.venv/bin/python" ] || die "Lancez d'abord : $ROOT/secdevbot install"
+  # Juste après l'installation, la session n'a pas encore le groupe docker.
+  if has docker && ! docker info >/dev/null 2>&1; then
+    if ! id -nG | grep -qw docker && id -nG "$USER" | grep -qw docker; then
+      exec sg docker -c "$(printf '%q ' "$ROOT/secdevbot" start "$@")"
+    fi
+    echo "Attention : Docker injoignable, les corrections ne pourront pas être validées."
+  fi
+  if has ollama && ! ollama list >/dev/null 2>&1; then
+    sudo systemctl start ollama || die "Ollama ne démarre pas."
+  fi
+  curl -s -o /dev/null "$URL" && die "Le port 5000 est déjà utilisé (secdevbot stop)."
+
+  cd "$ROOT"
+  # Ouvre le navigateur quand le serveur répond ; setsid : Ctrl+C ne ferme pas le navigateur.
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && has xdg-open; then
+    ( for _ in $(seq 60); do
+        if curl -s -o /dev/null "$URL"; then setsid xdg-open "$URL" >/dev/null 2>&1; break; fi
+        sleep 1
+      done ) &
+  else
+    echo "Pas d'écran : depuis votre PC, ssh -L 5000:127.0.0.1:5000 $USER@IP, puis ouvrez $URL"
+  fi
+  echo "Copiez le jeton ci-dessous dans la page. Ctrl+C pour arrêter."
+  PYTHONUNBUFFERED=1 exec "$ROOT/.venv/bin/python" -m cli start "$@"
+}
+
+stop_cmd() {
+  cd "$ROOT"
+  [ -x .venv/bin/python ] && .venv/bin/python -m cli stop || echo "Rien à arrêter."
+}
+
+uninstall_cmd() {
+  echo "Cela supprime l'environnement Python, l'historique, les sauvegardes de Dockerfiles"
+  echo "et ce que l'installation de SecDevBot a ajouté. Le code du dépôt est conservé."
+  read -rp "Tapez oui pour continuer : " a
+  [ "$a" = oui ] || die "Annulé."
+  local before after p
+  before=$(df --output=avail -k / | tail -1)
+  stop_cmd
+
+  say "Données du projet"
+  rm -rf "$ROOT/.venv" "$ROOT/.secdevbot_cache" "$ROOT/datasets/raw"
+  find "$ROOT" -type d \( -name .secdevbot -o -name .secdevbot_cache -o -name __pycache__ \) -prune -exec rm -rf {} +
+
+  if has docker; then
+    say "Images Docker"
+    sudo docker image rm secdevbot-test >/dev/null 2>&1 || true
+    for p in $IMAGES; do ours "image:$p" && { sudo docker image rm "$p" || true; }; done
+    sudo docker image prune -f >/dev/null || true
+  fi
+
+  say "Outils"
+  ours "model:$MODEL" && { ollama rm "$MODEL" || true; }
+  if ours tool:ollama; then
+    sudo systemctl disable --now ollama || true
+    sudo rm -rf /etc/systemd/system/ollama.service /usr/local/bin/ollama /usr/local/lib/ollama /usr/share/ollama
+    sudo userdel ollama 2>/dev/null || true
+    rm -rf "$HOME/.ollama"
+  fi
+  ours tool:hadolint && sudo rm -f /usr/local/bin/hadolint
+  ours link:checkov && sudo rm -f /usr/local/bin/checkov
+  ours tool:checkov && { pipx uninstall checkov || true; }
+  if ours tool:trivy; then
+    sudo apt-get remove -y trivy || true
+    sudo rm -f /etc/apt/sources.list.d/trivy.list /usr/share/keyrings/trivy.gpg
+    rm -rf "$HOME/.cache/trivy"
+  fi
+  ours group:docker && { sudo gpasswd -d "$USER" docker || true; }
+  # git, curl, wget... restent : d'autres programmes peuvent les utiliser.
+  for p in docker-buildx docker-compose-v2 pipx docker.io; do
+    ours "apt:$p" && { sudo apt-get remove -y "$p" || true; }
+  done
+  if ours apt:docker.io; then
+    read -rp "Supprimer aussi TOUTES les données Docker (/var/lib/docker) ? (oui/non) " a
+    [ "$a" = oui ] && sudo rm -rf /var/lib/docker /var/lib/containerd
+  fi
+
+  ours link:secdevbot && sudo rm -f /usr/local/bin/secdevbot
+  rm -rf "$STATE"
+  after=$(df --output=avail -k / | tail -1)
+  say "Désinstallé. Espace libéré : $(( (after - before) / 1024 )) Mo. Code restant : $ROOT"
+}
+
+[ "$(id -u)" -ne 0 ] || die "Lancez sans sudo (le script le demande quand c'est nécessaire)."
+cmd="${1:-}"; cmd="${cmd#/}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+  install)   install_cmd ;;
+  start)     start_cmd "$@" ;;
+  stop)      stop_cmd ;;
+  uninstall) uninstall_cmd ;;
+  *) echo "Usage : secdevbot {install|start|stop|uninstall}"; exit 1 ;;
+esac
